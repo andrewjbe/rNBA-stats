@@ -1,0 +1,43 @@
+Package: redditR
+Title: CaptainScuttleBottom's Reddit data bullshit code
+Version: 0.0.0.9000
+Authors@R:
+    person("CaptainScuttleBottom", role = c("aut", "cre"),
+           email = "email@example.com",
+           comment = c(GitHub = "andrewjbe"))
+Description: Scrapes r/NBA submissions and comments via PRAW (through
+    reticulate), stores them in a PostgreSQL db, and renders a Quarto game-thread
+    summary report covering comment volume, profanity, ref complaints, etc.
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Imports:
+    DBI,
+    dbplyr,
+    dplyr,
+    fs,
+    ggplot2,
+    grDevices,
+    htmltools,
+    logger,
+    lubridate,
+    readr,
+    reticulate,
+    RPostgres,
+    scales,
+    stringr,
+    tibble,
+    tidyr
+Suggests:
+    cli,
+    devtools,
+    here,
+    hoopR,
+    knitr,
+    purrr,
+    quarto,
+    ragg,
+    showtext,
+    sysfonts,
+    tidytext,
+    tidyverse
+Config/roxygen2/version: 8.0.0

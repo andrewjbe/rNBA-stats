@@ -1,0 +1,628 @@
+---
+title: "❯ r/NBA Playoff Game Thread Summary"
+subtitle: "made by u/CaptainScuttleBottom"
+format:
+  html:
+    embed-resources: true
+    css: www/report.css
+    include-in-header:
+      text: |
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+params:
+  series: 'Phoenix Suns vs. Oklahoma City Thunder'
+  alt_color: false
+  round:
+editor_options:
+  chunk_output_type: console
+---
+
+```{r setup, echo=FALSE, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(lubridate)
+library(htmltools)
+library(tidytext)
+devtools::load_all(".")
+
+sysfonts::font_add_google("Roboto Mono", "Roboto Mono")
+showtext::showtext_auto()
+showtext::showtext_opts(dpi = 150)
+
+PLAYOFFS_START <- "2026-04-15 00:00:00 CDT"
+SEASON <- 2026
+COLOR_DIST_THRESHOLD <- 0.35
+MIN_FLAIR_SHARE <- 0.05 # for the % swears and ref complaints metrics
+
+knitr::opts_chunk$set(dev = "ragg_png", dpi = 150,
+                      echo = FALSE, message = FALSE, warning = FALSE,
+                      out.width = "85%", fig.align = "center",
+                      cache = FALSE)
+```
+
+```{r data_pull, cache=TRUE, cache.extra=list(params$series, SEASON, PLAYOFFS_START)}
+
+nba_teams <- hoopR::espn_nba_teams()
+
+team1_full <- stringr::str_trim(stringr::str_extract(params$series, ".+?(?=\\s+vs\\.?\\s+)"))
+team2_full <- stringr::str_trim(stringr::str_extract(params$series, "(?<=vs\\.?\\s).+"))
+
+team1_info <- parse_team(team1_full, nba_teams)
+team2_info <- parse_team(team2_full, nba_teams)
+
+if (team1_info$mascot[1] > team2_info$mascot[1]) {
+  swap <- team1_info; team1_info <- team2_info; team2_info <- swap
+}
+
+team1_name    <- team1_info$mascot[1]
+team2_name    <- team2_info$mascot[1]
+team1_display <- team1_info$display_name[1]
+team2_display <- team2_info$display_name[1]
+team1_logo    <- team1_info$logo[1]
+team2_logo    <- team2_info$logo[1]
+team1_color   <- paste0("#", if (isTRUE(params$alt_color)) team1_info$alternate_color[1] else team1_info$color[1])
+team2_color   <- paste0("#", team2_info$color[1])
+
+matchup_pattern <- paste0(team1_display, ".*", team2_display, "|", team2_display, ".*", team1_display)
+
+submissions <- db_pull(schema = "reddit_data", table = "r_nba_submissions") |>
+  dplyr::filter(submission_timestamp >= PLAYOFFS_START,
+                grepl("^Game Thread:", title)) |>
+  db_collect() |>
+  dplyr::filter(stringr::str_detect(title, matchup_pattern)) |>
+  dplyr::mutate(game_date = as.Date(submission_timestamp, tz = "America/Chicago")) |>
+  dplyr::arrange(game_date) |>
+  dplyr::mutate(game_num = dplyr::dense_rank(game_date))
+
+comments_raw <- db_pull(schema = "reddit_data", table = "r_nba_comments") |>
+  dplyr::filter(comment_timestamp >= PLAYOFFS_START,
+                !is.na(author),
+                grepl("^Game Thread:", title)) |>
+  db_collect() |>
+  dplyr::filter(submission_id %in% submissions$id)
+
+# Schedule lookup
+nba_schedule <- tryCatch(
+  hoopR::load_nba_schedule(seasons = SEASON),
+  error = function(e) NULL
+)
+
+t1_wins <- NA_integer_
+t2_wins <- NA_integer_
+series_games  <- NULL
+series_won_by <- NULL
+
+if (!is.null(nba_schedule)) {
+  sched_series <- nba_schedule |>
+    dplyr::filter(
+      status_type_completed,
+      as.Date(date) >= as.Date(PLAYOFFS_START),
+      (home_id == team1_info$team_id[1] & away_id == team2_info$team_id[1]) |
+        (home_id == team2_info$team_id[1] & away_id == team1_info$team_id[1])
+    )
+  if (nrow(sched_series) > 0) {
+    t1_wins <- sum(
+      (sched_series$home_id == team1_info$team_id[1] &  sched_series$home_winner) |
+        (sched_series$away_id == team1_info$team_id[1] & !sched_series$home_winner),
+      na.rm = TRUE
+    )
+    t2_wins <- nrow(sched_series) - t1_wins
+    if (max(t1_wins, t2_wins) >= 4) {
+      series_won_by <- if (t1_wins > t2_wins) team1_name else team2_name
+    }
+
+    series_games <- sched_series |>
+      dplyr::transmute(
+        game_date  = as.Date(date),
+        home_id, away_id, home_score, away_score, home_winner,
+        home_logo, away_logo,
+        home_short = home_short_display_name,
+        away_short = away_short_display_name
+      ) |>
+      dplyr::arrange(game_date) |>
+      dplyr::mutate(game_num = dplyr::row_number())
+  }
+}
+```
+
+```{r data_prep}
+# Game 1 home_id is the higher seed
+home_team_name <- if (!is.null(series_games) && nrow(series_games) > 0 &&
+                      series_games$home_id[1] == team1_info$team_id[1]) {
+  team1_name
+} else if (!is.null(series_games) && nrow(series_games) > 0) {
+  team2_name
+} else {
+  team1_name  # if the schedule fucks up somehow just use alphabetical order
+}
+away_team_name <- if (home_team_name == team1_name) team2_name else team1_name
+
+if (color_distance(team1_color, team2_color) < COLOR_DIST_THRESHOLD) {
+  away_info <- if (home_team_name == team1_name) team2_info else team1_info
+  away_alt  <- paste0("#", away_info$alternate_color[1])
+  if (home_team_name == team1_name) team2_color <- away_alt else team1_color <- away_alt
+}
+
+home_color <- if (home_team_name == team1_name) team1_color else team2_color
+away_color <- if (home_team_name == team1_name) team2_color else team1_color
+home_logo  <- if (home_team_name == team1_name) team1_logo  else team2_logo
+away_logo  <- if (home_team_name == team1_name) team2_logo  else team1_logo
+
+faction_levels <- c(
+  paste0(home_team_name, " Fan"),
+  paste0(away_team_name, " Fan"),
+  "Neutral / No Flair"
+)
+
+faction_colors <- setNames(c(home_color, away_color, "#D3D3D3"), faction_levels)
+
+# Clean comments 
+flair_lookup <- readr::read_csv("data/r_nba_flair_lookup.csv", show_col_types = FALSE) |>
+  dplyr::distinct()
+
+sub_meta <- submissions |> dplyr::select(submission_id = id, game_num, game_date, locked)
+
+comments <- comments_raw |>
+  dplyr::left_join(flair_lookup, by = "flair") |>
+  dplyr::left_join(sub_meta, by = "submission_id") |>
+  dplyr::mutate(
+    flair_final = dplyr::if_else(is.na(flair_final) | flair_final == "",
+                                 "No Flair", flair_final),
+    faction = factor(dplyr::case_when(
+      flair_final == team1_name ~ paste0(team1_name, " Fan"),
+      flair_final == team2_name ~ paste0(team2_name, " Fan"),
+      TRUE                      ~ "Neutral / No Flair"
+    ), levels = faction_levels),
+    n_total_words = stringr::str_count(body, stringr::boundary("word")),
+    has_swear     = stringr::str_detect(body, swear_strings),
+    n_swears      = stringr::str_count(body, swear_strings),
+    has_refs      = stringr::str_detect(body, ref_strings_nba)
+  )
+
+game_windows <- comments |>
+  dplyr::summarize(
+    .by = game_num,
+    start_date = min(comment_timestamp, na.rm = TRUE),
+    end_date   = pmin(max(comment_timestamp, na.rm = TRUE),
+                      min(comment_timestamp, na.rm = TRUE) + lubridate::hours(4))
+  )
+comments <- comments |> dplyr::left_join(game_windows, by = "game_num")
+
+unique_users <- comments |>
+  dplyr::group_by(author) |>
+  dplyr::summarize(
+    n_comments    = dplyr::n(),
+    avg_score     = mean(score, na.rm = TRUE),
+    counted_flair = dplyr::first(flair_final),
+    n_swears      = sum(has_swear, na.rm = TRUE),
+    n_ref_comps   = sum(has_refs, na.rm = TRUE)
+  )
+
+# Series-level summaries
+n_games  <- dplyr::n_distinct(comments$game_num)
+date_min <- min(comments$comment_timestamp, na.rm = TRUE)
+date_max <- max(comments$comment_timestamp, na.rm = TRUE)
+date_str <- paste(format(as.Date(date_min), "%b %d"), "–",
+                  format(as.Date(date_max), "%b %d, %Y"))
+
+per_game <- comments |>
+  dplyr::summarize(
+    .by = c(game_num, game_date),
+    n_comments       = dplyr::n(),
+    n_swear_comments = sum(has_swear, na.rm = TRUE),
+    n_refs           = sum(has_refs, na.rm = TRUE),
+    p_swears         = n_swear_comments / n_comments,
+    p_refs           = n_refs / n_comments
+  ) |>
+  dplyr::arrange(game_num)
+
+biggest_game <- per_game |> dplyr::slice_max(n_comments, n = 1)
+
+total_ref_complaints   <- sum(comments$has_refs, na.rm = TRUE)
+percent_ref_complaints <- total_ref_complaints / nrow(comments)
+ref_complaint_rating   <- rate_complaints(percent_ref_complaints)
+
+top_flair_summary <- comments |>
+  dplyr::filter(flair_final != "No Flair") |>
+  dplyr::count(flair_final) |>
+  dplyr::slice_max(order_by = n, n = 1, with_ties = FALSE)
+
+# Top ref-complainers / swears
+min_n_for_qual <- MIN_FLAIR_SHARE * nrow(comments)
+
+top_ref_complainer_data <- comments |>
+  dplyr::filter(flair_final != "No Flair") |>
+  dplyr::summarize(.by = flair_final,
+                   n_comments = dplyr::n(),
+                   n_refs     = sum(has_refs, na.rm = TRUE)) |>
+  dplyr::filter(n_comments >= min_n_for_qual) |>
+  dplyr::mutate(p_refs = n_refs / n_comments) |>
+  dplyr::slice_max(order_by = p_refs, n = 1, with_ties = FALSE)
+
+top_swear_flair <- comments |>
+  dplyr::filter(flair_final != "No Flair") |>
+  dplyr::summarize(.by = flair_final,
+                   n_comments   = dplyr::n(),
+                   total_swears = sum(n_swears, na.rm = TRUE),
+                   total_words  = sum(n_total_words, na.rm = TRUE)) |>
+  dplyr::filter(n_comments >= min_n_for_qual) |>
+  dplyr::mutate(swears_per_100_words = total_swears / total_words * 100) |>
+  dplyr::slice_max(order_by = swears_per_100_words, n = 1, with_ties = FALSE)
+```
+
+
+```{r hero, results='asis'}
+# render the fancy header with the series record, etc.
+cat(scoreboard_html(
+  team1_info, team2_info,
+  team1_color, team2_color,
+  team1_logo, team2_logo,
+  team1_name, team2_name,
+  t1_wins, t2_wins, series_won_by,
+  n_games, params$round, date_str
+))
+```
+
+```{r game_strip, results='asis'}
+team_color_by_id <- setNames(
+  c(team1_color, team2_color),
+  c(team1_info$team_id[1], team2_info$team_id[1])
+)
+cat(game_strip_html(series_games, team_color_by_id))
+```
+
+------------------------------------------------------------------------
+
+## Series Game Threads: Summary
+
+```{r kpi_cards, results='asis'}
+avg_per_game <- format(round(nrow(comments) / n_games), big.mark = ",")
+
+# Top Flair card content. Empty when every comment has flair_final == "No Flair"
+if (nrow(top_flair_summary) == 0) {
+  top_flair_num    <- "—"
+  top_flair_sub    <- "no flaired commenters"
+  top_flair_accent <- "#9ca3af"
+} else {
+  flair_nm         <- top_flair_summary$flair_final[1]
+  top_flair_num    <- kpi_flair_inline(flair_nm, nba_teams)
+  top_flair_sub    <- paste0(format(top_flair_summary$n[1], big.mark = ","), " comments")
+  top_flair_accent <- flair_color_for(flair_nm, nba_teams)
+}
+
+cards <- paste0(
+  kpi_card("Comments", format(nrow(comments), big.mark = ","),
+           paste0("avg ", avg_per_game, " / game"), "#9ca3af"),
+  kpi_card("Biggest Game",
+           paste0("Game ", biggest_game$game_num),
+           paste0(format(biggest_game$n_comments, big.mark = ","), " comments"),
+           "#9ca3af"),
+  kpi_card("Ref Rating", ref_complaint_rating,
+           paste0(round(100 * percent_ref_complaints, 1), "% of comments mentioned refs, whistles, flops, etc."),
+           "#9ca3af"),
+  kpi_card("Top Flair", top_flair_num, top_flair_sub, top_flair_accent)
+)
+
+cat(sprintf('<div class="kpi-row">%s</div>', cards))
+cat('<p class="report-caption">Ref Rating scale — Clear: &lt;3% · Chill: 3–4.5% · Mixed: 4.5–6% · Testy: 6–7.5% · Heated: 7.5–9% · Toxic: &ge;9%</p>')
+```
+
+```{r faction_breakdown, results='asis'}
+n_home    <- sum(comments$faction == paste0(home_team_name, " Fan"), na.rm = TRUE)
+n_away    <- sum(comments$faction == paste0(away_team_name, " Fan"), na.rm = TRUE)
+n_neutral <- sum(comments$faction == "Neutral / No Flair", na.rm = TRUE)
+n_all     <- nrow(comments)
+
+cards_f <- paste0(
+  faction_card(paste(home_team_name, "fans"), n_home, n_home / n_all, home_color, home_logo),
+  faction_card(paste(away_team_name, "fans"), n_away, n_away / n_all, away_color, away_logo),
+  faction_card("Neutral / No Flair", n_neutral, n_neutral / n_all, "#9ca3af")
+)
+
+cat('<div class="section-sublabel">Comments by Commenter Faction</div>')
+cat(sprintf('<div class="faction-row">%s</div>', cards_f))
+```
+
+## Per-Game Stats
+
+```{r per_game_table, results='asis'}
+fmt_count_pct <- function(n, p) sprintf("%s (%s)",
+                                        format(n, big.mark = ","),
+                                        scales::percent(p, accuracy = 0.1))
+
+per_game |>
+  dplyr::transmute(
+    Game             = game_num,
+    Date             = format(game_date, "%b %d"),
+    Comments         = format(n_comments, big.mark = ","),
+    Swears           = fmt_count_pct(n_swear_comments, p_swears),
+    `Ref Complaints` = fmt_count_pct(n_refs, p_refs),
+    Rating           = rate_complaints(p_refs)
+  ) |>
+  knitr::kable(format = "html", table.attr = 'class="report-table"', escape = FALSE)
+```
+
+## Series Game Threads: Timelines
+
+```{r thread_timeline, fig.height=n_games * 1.3 + 0.8, fig.width=9, out.width='100%'}
+timeline_data <- comments |>
+  dplyr::mutate(min_bin = lubridate::floor_date(comment_timestamp, "10 minutes")) |>
+  dplyr::count(game_num, game_date, min_bin, faction, start_date, end_date, locked) |>
+  dplyr::filter(min_bin > start_date - lubridate::minutes(30),
+                min_bin < end_date + lubridate::minutes(30)) |>
+  dplyr::mutate(facet_label = paste0("Game ", game_num))
+
+# have to handle locked threads now somehow or it looks weird
+lock_markers <- timeline_data |>
+  dplyr::filter(isTRUE(any(locked)), .by = facet_label) |>
+  dplyr::summarize(
+    .by = facet_label,
+    cutoff = max(min_bin) + lubridate::minutes(5),
+    pad_x  = max(min_bin) + lubridate::hours(1)
+  )
+
+timeline_plot <- timeline_data |>
+  ggplot2::ggplot(ggplot2::aes(x = min_bin, y = n, fill = faction)) +
+  ggplot2::geom_col() +
+  ggplot2::scale_y_continuous(labels = scales::comma) +
+  ggplot2::scale_x_datetime(
+    expand = ggplot2::expansion(mult = c(0.01, 0.05)),
+    labels = scales::label_time("%H:%M")
+  ) +
+  ggplot2::labs(
+    title    = paste0(stringr::str_wrap(paste(team1_display, "vs.", team2_display), 60), "\nSeries Timeline"),
+    subtitle = "Comments per 10-minute interval, by commenter flair",
+    x        = NULL,
+    y        = NULL,
+    fill     = "Commenter Faction"
+  ) +
+  ggplot2::facet_wrap(~facet_label, scales = "free", ncol = 1,
+                      strip.position = "left") +
+  ggplot2::scale_fill_manual(values = faction_colors) +
+  theme_report()
+
+if (nrow(lock_markers) > 0) {
+  timeline_plot <- timeline_plot +
+    ggplot2::geom_blank(
+      data = lock_markers,
+      ggplot2::aes(x = pad_x, y = 0),
+      inherit.aes = FALSE
+    ) +
+    ggplot2::geom_vline(
+      data = lock_markers,
+      ggplot2::aes(xintercept = cutoff),
+      linetype = "dashed", color = "#374151", linewidth = 0.6,
+      inherit.aes = FALSE
+    ) +
+    ggplot2::geom_label(
+      data = lock_markers,
+      ggplot2::aes(x = cutoff, y = Inf, label = "thread locked"),
+      hjust = -0.05, vjust = 1.2, size = 3.8, color = "#111827",
+      fill = "#fef3c7", label.size = 0, label.padding = ggplot2::unit(0.2, "lines"),
+      inherit.aes = FALSE
+    )
+}
+
+timeline_plot
+```
+
+## Comment Analysis
+
+```{r comment_analysis_cards, results='asis'}
+flair_kpi_card <- function(label, row, value_col, sub_template) {
+  if (nrow(row) == 0) {
+    return(kpi_card(label, "—",
+                    "no flair has ≥5% of series comments", "#9ca3af"))
+  }
+  flair <- row$flair_final[1]
+  kpi_card(
+    label,
+    kpi_flair_inline(flair, nba_teams),
+    sprintf(sub_template, row[[value_col]][1]),
+    flair_color_for(flair, nba_teams)
+  )
+}
+
+cards_a <- paste0(
+  kpi_card(
+    "Total Ref Complaints",
+    format(total_ref_complaints, big.mark = ","),
+    paste0(round(100 * percent_ref_complaints, 1),
+           "% of comments · rating: ", ref_complaint_rating),
+    "#9ca3af"
+  ),
+  flair_kpi_card(
+    "Most Ref Complaints",
+    dplyr::mutate(top_ref_complainer_data, pct = 100 * p_refs),
+    "pct",
+    "%.2f%% of their comments mentioned refs, whistles, flops, etc."
+  ),
+  flair_kpi_card(
+    "Most Swears",
+    top_swear_flair, "swears_per_100_words",
+    "%.2f/100 of all words in their comments were swears"
+  )
+)
+
+cat(sprintf('<div class="kpi-row">%s</div>', cards_a))
+cat('<p class="report-caption">\'Most Ref Complaints\' and \'Most Swears\' metrics only consider flairs that make up &ge;5% of total series comments.</p>')
+
+# Chip-row helpers
+make_chip <- function(body_html, count) {
+  sprintf('<div class="flair-chip">%s<span class="flair-chip-count">%s</span></div>',
+          body_html, format(count, big.mark = ","))
+}
+
+# Top flairs by comment volume 
+top_flairs <- comments |>
+  dplyr::count(flair_final, sort = TRUE) |>
+  dplyr::slice_max(order_by = n, n = 15)
+
+flair_chips <- vapply(seq_len(nrow(top_flairs)), function(i) {
+  flair <- top_flairs$flair_final[i]
+  logo  <- flair_logo_for(flair, nba_teams)
+  body  <- if (!is.na(logo)) sprintf('<img src="%s" alt="%s logo">', logo, flair)
+           else              sprintf('<span>%s</span>', flair)
+  make_chip(body, top_flairs$n[i])
+}, character(1))
+chip_row("Top Flairs by Comment Volume", flair_chips)
+
+# Top commenters 
+bot_authors <- c("AutoModerator", "[deleted]", "[removed]")
+top_users <- unique_users |>
+  dplyr::filter(!author %in% bot_authors, !is.na(author), nzchar(author)) |>
+  dplyr::slice_max(order_by = n_comments, n = 15, with_ties = FALSE)
+
+if (nrow(top_users) > 0) {
+  user_chips <- vapply(seq_len(nrow(top_users)), function(i) {
+    flair <- top_users$counted_flair[i]
+    logo  <- flair_logo_for(flair, nba_teams)
+    img   <- if (!is.na(logo)) sprintf('<img src="%s" alt="%s logo">', logo, flair) else ""
+    body  <- sprintf('%s<span>/u/%s</span>', img, htmltools::htmlEscape(top_users$author[i]))
+    make_chip(body, top_users$n_comments[i])
+  }, character(1))
+  chip_row("Top Commenters", user_chips)
+}
+
+# Top swear words 
+top_swear_words_df <- comments$body |>
+  stringr::str_extract_all(swear_strings) |>
+  unlist() |>
+  tolower() |>
+  (\(x) tibble::tibble(word = x))() |>
+  dplyr::count(word, sort = TRUE) |>
+  dplyr::slice_max(order_by = n, n = 15)
+
+if (nrow(top_swear_words_df) > 0) {
+  swear_chips <- vapply(seq_len(nrow(top_swear_words_df)), function(i) {
+    make_chip(sprintf('<span>%s</span>', top_swear_words_df$word[i]),
+              top_swear_words_df$n[i])
+  }, character(1))
+  chip_row("Top Swear Words", swear_chips)
+}
+
+# cap each chip row at 2 rows of chips (keeping >= 5). Runs on window load so it should fit correctly
+cat('<script>
+window.addEventListener("load", function() {
+  document.querySelectorAll(".flair-chip-row").forEach(function(row) {
+    var chips = Array.from(row.children);
+    if (chips.length <= 5) return;
+    var chipH = chips[0].getBoundingClientRect().height;
+    var maxH  = chipH * 2 + 6 + 1;
+    while (chips.length > 5 && row.getBoundingClientRect().height > maxH) {
+      row.removeChild(chips[chips.length - 1]);
+      chips.pop();
+    }
+  });
+});
+</script>')
+
+spotlight_pool <- comments |>
+  dplyr::filter(!author %in% bot_authors,
+                !is.na(score), !is.na(body), nzchar(body))
+cat(comment_spotlight_html(spotlight_pool, nba_teams))
+```
+
+## Ref Complaint Rates
+
+```{r ref_complaint_trajectory, fig.height=2.8}
+ref_by_game <- comments |>
+  dplyr::summarize(
+    .by = c(game_num, game_date, faction),
+    n_comments = dplyr::n(),
+    n_refs     = sum(has_refs, na.rm = TRUE)
+  ) |>
+  dplyr::mutate(
+    p_refs = n_refs / n_comments,
+    facet_label = paste0("G", game_num)
+  )
+
+ref_by_game |>
+  ggplot2::ggplot(ggplot2::aes(x = facet_label, y = p_refs, fill = faction)) +
+  ggplot2::geom_col(position = "dodge") +
+  ggplot2::scale_y_continuous(labels = scales::percent_format(accuracy = 0.1)) +
+  ggplot2::labs(
+    title    = "Ref Complaint % by Game",
+    subtitle = "Share of each faction's comments mentioning refs, per game",
+    x = "Game", y = "Ref complaint %", fill = "Commenter Faction"
+  ) +
+  ggplot2::scale_fill_manual(values = faction_colors) +
+  theme_report()
+```
+
+## Most Common Words
+
+```{r top_words, fig.height=5, out.width='90%'}
+team_word_blocklist <- nba_teams |>
+  dplyr::select(mascot, nickname, abbreviation, team, short_name) |>
+  unlist(use.names = FALSE) |>
+  stringr::str_split("\\s+") |>
+  unlist() |>
+  tolower() |>
+  unique() |>
+  (\(x) x[nchar(x) > 0])()
+
+team_nickname_extras <- c(
+  "cavs", "sixers", "philly", "wolves", "twolves", "tdubs", "mavs",
+  "blazers", "tblazers", "celts", "okc", "phx", "lal", "lac",
+  "nola", "min", "pdx", "sas", "phi", "nyk", "atl", "det", "tor", "cle"
+)
+
+filter_words <- unique(c(
+  team_word_blocklist,
+  team_nickname_extras,
+  "ball", "team", "game", "lol"
+))
+
+top_words <- comments |>
+  dplyr::mutate(
+    text = body,
+    text = stringr::str_remove_all(text, "&amp;|&lt;|&gt;"),
+    text = stringr::str_remove_all(text, "\\s?(f|ht)(tp)(s?)(://)([^\\.]*)[\\.|/](\\S*)"),
+    text = stringr::str_remove_all(text, "[^\x01-\x7F]")
+  ) |>
+  tidytext::unnest_tokens(word, text, token = "words") |>
+  dplyr::filter(
+    !word %in% tidytext::stop_words$word,
+    !word %in% stringr::str_remove_all(tidytext::stop_words$word, "'"),
+    !word %in% filter_words,
+    stringr::str_detect(word, "[a-z]"),
+    !stringr::str_detect(word, "^#|@")
+  ) |>
+  dplyr::count(faction, word, sort = TRUE) |>
+  dplyr::slice_max(order_by = n, n = 10, by = faction, with_ties = FALSE) |>
+  dplyr::mutate(
+    word_label   = stringr::str_trunc(word, 9, ellipsis = "…"),
+    reorder_word = tidytext::reorder_within(word, n, faction)
+  )
+
+top_words |>
+  ggplot2::ggplot(ggplot2::aes(x = reorder_word, y = n, fill = faction)) +
+  ggplot2::geom_col(position = "dodge", width = 0.62) +
+  ggplot2::geom_text(
+    ggplot2::aes(label = word_label),
+    color    = "white",
+    size     = 6.5,
+    hjust    = 1,
+    family = "Roboto Mono",
+    fontface = "bold"
+  ) +
+  ggplot2::coord_flip() +
+  tidytext::scale_x_reordered() +
+  ggplot2::labs(
+    title    = "Top 10 Most Used Words (across the series)",
+    subtitle = "by commenter faction",
+    x = "", y = ""
+  ) +
+  ggplot2::facet_wrap(~faction, nrow = 1, scales = "free") +
+  ggplot2::guides(fill = "none") +
+  ggplot2::scale_fill_manual(values = faction_colors) +
+  theme_report() +
+  ggplot2::theme(
+    axis.text.y         = ggplot2::element_blank(),
+    axis.ticks.y        = ggplot2::element_blank(),
+    panel.grid.major.y  = ggplot2::element_blank(),
+    plot.margin         = ggplot2::margin(t = 4, r = 8, b = 4, l = 0)
+  )
+```
+

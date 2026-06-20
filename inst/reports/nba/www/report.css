@@ -1,0 +1,235 @@
+/* ---- Page chrome: body, content card, title, H2, hr -------------------- */
+body { background-color: #faf9f5; }
+main, .main-content, .quarto-container > .content {
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 2px;
+  padding: 20px 28px;
+  margin: 16px auto;
+  max-width: 920px;
+}
+header.quarto-title-block .title, .quarto-title h1.title, h1.title {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+header.quarto-title-block .subtitle, .subtitle {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-weight: 400; font-size: 13px; color: #6b7280;
+}
+main h2, section.level2 > h2 {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-weight: 700; font-size: 14px;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: #111827; background: #f3f4f6;
+  border: 2px solid #e5e7eb;
+  border-left: 6px solid var(--report-accent, #111827);
+  padding: 10px 14px; margin: 10px 0 8px; border-radius: 2px;
+}
+
+/* Tighten quarto's default figure spacing */
+.cell-output-display, .cell-output-display p { margin-top: 0; margin-bottom: 0; }
+figure.figure { margin: 0 auto; }
+hr { border: none; height: 0; margin: 14px 0 12px; text-align: center; overflow: visible; }
+hr::before {
+  content: "· · · · ·"; color: #d1d5db;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 14px; letter-spacing: 0.5em; display: inline-block;
+}
+
+/* ---- Shared row containers (kpi / faction / chip / game-strip) --------- */
+.kpi-row, .faction-row, .flair-chip-row, .game-strip {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  display: flex; flex-wrap: wrap; gap: 8px;
+}
+.kpi-row     { margin: 10px 0 14px; }
+.faction-row { margin:  6px 0 14px; }
+.flair-chip-row { gap: 6px; margin: 4px 0 18px; }
+.game-strip  { gap: 6px; margin: 8px 0 14px; flex-wrap: nowrap; }
+
+/* Shared base for "card"-style elements (kpi, faction, game-strip, spotlight) */
+.kpi-card, .faction-card, .game-strip-card, .comment-spotlight, .scoreboard {
+  background: #fff; border: 2px solid #e5e7eb; border-radius: 2px;
+}
+
+/* ---- Scoreboard -------------------------------------------------------- */
+.scoreboard {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overflow: hidden; margin: 12px 0 16px;
+}
+.scoreboard-accent { height: 6px; width: 100%; }
+.scoreboard-body { padding: 14px 24px 12px; text-align: center; }
+.scoreboard-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap;
+}
+.scoreboard-team {
+  display: flex; flex-direction: column; align-items: center;
+  flex: 1 1 140px; min-width: 120px;
+}
+.scoreboard-team img { height: 110px; width: 110px; object-fit: contain; }
+.scoreboard-team-name { font-weight: 700; font-size: 16px; margin-top: 8px; letter-spacing: 0.02em; }
+.scoreboard-team-city { font-size: 12px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.08em; }
+.scoreboard-score {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-weight: 700; font-size: 56px; line-height: 1;
+  display: flex; align-items: center; gap: 14px; flex: 0 0 auto;
+}
+.scoreboard-score .dash  { color: #d1d5db; font-weight: 400; }
+.scoreboard-score .loser { opacity: 0.45; }
+.scoreboard-trophy { font-size: 22px; margin: 0 4px; vertical-align: middle; }
+.scoreboard-meta { margin-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.scoreboard-dates { font-size: 13px; color: #6b7280; }
+.round-pill {
+  display: inline-block; border-radius: 999px;
+  font-weight: 600; text-transform: uppercase;
+  padding: 4px 12px; background: #f3f4f6; color: #374151; border: none; font-size: 11px; letter-spacing: 0.1em;
+}
+
+/* ---- Per-game strip ---------------------------------------------------- */
+.game-strip-card {
+  flex: 1 1 0; min-width: 80px;
+  border-top: 4px solid var(--game-accent, #9ca3af);
+  padding: 10px 12px; text-align: center;
+}
+.game-strip-card .game-num { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
+.game-strip-card .game-winner-row { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; }
+.game-strip-card .game-winner-row img { height: 26px; width: 26px; object-fit: contain; }
+.game-strip-card .game-score {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 14px; font-weight: 700; color: #111827; letter-spacing: 0.02em;
+}
+.game-strip-card .game-date { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+.game-strip-compact .game-strip-card { padding: 8px 4px; }
+.game-strip-compact .game-winner-row { flex-direction: column-reverse; gap: 2px; }
+.game-strip-compact .game-winner-row img { height: 22px; width: 22px; }
+.game-strip-compact .game-score { font-size: 13px; }
+
+/* ---- KPI cards --------------------------------------------------------- */
+.kpi-card {
+  flex: 1 1 0; min-width: 120px;
+  padding: 11px 13px; position: relative; overflow: hidden;
+}
+.kpi-card::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0;
+  height: 3px; background: var(--kpi-accent, #9ca3af);
+}
+.kpi-label {
+  font-size: 11px; color: #6b7280;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  font-weight: 600; margin-bottom: 5px; line-height: 1.3;
+  min-height: 1.4em; display: flex; align-items: flex-start;
+}
+.kpi-num {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 22px; font-weight: 700; color: #111827; line-height: 1.1;
+  min-height: 44px;
+  display: flex; flex-direction: column;
+  justify-content: center; align-items: flex-start;
+}
+.kpi-sub { font-size: 12px; color: #6b7280; margin-top: 4px; }
+
+/* ---- Faction cards ----------------------------------------------------- */
+.faction-card {
+  flex: 1 1 0; min-width: 160px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  border-left: 4px solid var(--faction-accent, #9ca3af);
+}
+.faction-card img { height: 32px; width: 32px; object-fit: contain; }
+.faction-card .faction-name { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+.faction-card .faction-count {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 17px; font-weight: 700; color: #111827; line-height: 1.1;
+}
+.faction-card .faction-pct { font-size: 13px; font-weight: 500; color: #6b7280; margin-left: 4px; }
+
+/* ---- Flair chips ------------------------------------------------------- */
+.flair-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; background: #f9fafb;
+  border: 1px solid #e5e7eb; border-radius: 999px;
+  font-size: 12px; color: #374151; white-space: nowrap;
+}
+.flair-chip img { height: 16px; width: 16px; object-fit: contain; flex-shrink: 0; }
+.flair-chip-count {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-weight: 700; color: #111827; margin-left: 2px;
+}
+
+/* ---- Section sublabel -------------------------------------------------- */
+.section-sublabel {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 11px; color: #6b7280;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  font-weight: 600; margin: 14px 0 4px;
+}
+.section-sublabel::before {
+  content: "■"; color: var(--report-accent, #111827);
+  margin-right: 6px; font-size: 9px; vertical-align: middle;
+}
+
+/* ---- Row caption (scale keys, footnotes) ------------------------------- */
+.report-caption {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 11px; color: #9ca3af; font-style: italic;
+  margin: -10px 0 10px; line-height: 1.5;
+}
+
+/* ---- Per-game table ---------------------------------------------------- */
+table.report-table {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  border-collapse: collapse; width: 100%; font-size: 13px;
+  margin: 8px 0 16px;
+  border: 2px solid #e5e7eb; border-radius: 2px; overflow: hidden;
+}
+table.report-table thead th {
+  background: #f3f4f6; color: #111827;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  font-size: 11px; font-weight: 800;
+  padding: 10px 12px; border-bottom: 2px solid #d1d5db; text-align: left;
+}
+table.report-table tbody td {
+  padding: 9px 12px; border-bottom: 1px solid #f3f4f6; color: #111827;
+}
+table.report-table tbody td:not(:nth-child(1)):not(:nth-child(2)) {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+table.report-table tbody tr:last-child td { border-bottom: none; }
+table.report-table tbody tr:nth-child(even) { background: #fafbfc; }
+
+/* ---- Comment spotlights (most upvoted / downvoted) -------------------- */
+.comment-spotlight-row {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 12px; margin: 4px 0 14px;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+.comment-spotlight {
+  border-left: 4px solid var(--spotlight-accent, #9ca3af);
+  padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
+.comment-spotlight-label {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.08em; color: #6b7280;
+}
+.comment-spotlight-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #374151; }
+.comment-vote {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-weight: 700; font-size: 14px;
+  color: var(--spotlight-accent, #111827);
+}
+.comment-author {
+  font-weight: 600; color: #111827;
+  display: inline-flex; align-items: center; gap: 4px;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.comment-author img { height: 18px; width: 18px; object-fit: contain; flex-shrink: 0; }
+.comment-spotlight-body {
+  font-size: 13px; font-style: italic; color: #4b5563; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
